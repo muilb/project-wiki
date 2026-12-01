@@ -170,11 +170,15 @@ Mỗi 2 giờ trong giờ làm việc:
 cd /d D:\wiki\ihp-emv-wiki && pwiki collect >> .pwiki\collect.log 2>&1
 ```
 
-Có thể cho ingest chạy không người trông. Claude sẽ biên soạn wiki và soạn đề xuất, nhưng **không gửi tracker được**, vì `settings.json` bắt lệnh `pwiki tracker push` phải hỏi người dùng:
+Có thể cho ingest chạy không người trông. Claude sẽ biên soạn wiki và soạn đề xuất, nhưng **không gửi tracker được**: `settings.json` bắt lệnh `pwiki tracker push` phải hỏi người dùng, và lệnh dưới đây cấm hẳn lệnh đó:
 
 ```bat
-claude -p "/ingest" --allowedTools "Read,Edit,Write,Bash(pwiki:*),Bash(git:*)"
+claude -p "/ingest" --allowedTools "Read,Edit,Write,Glob,Grep,Bash(pwiki:*),Bash(git:*),PowerShell(pwiki:*),PowerShell(git:*)" --disallowedTools "Bash(pwiki tracker push:*),PowerShell(pwiki tracker push:*)"
 ```
+
+- Trên Windows, Claude Code chạy lệnh qua công cụ **PowerShell**, nên quy tắc `Bash(...)` không áp dụng. Vì vậy `.claude/settings.json` của vault và lệnh trên khai báo cả hai.
+- Claude Code bỏ qua danh sách `allow` trong `.claude/settings.json` cho tới khi thư mục vault được tin cậy. Mở Claude Code trong vault một lần và chấp nhận hộp thoại *trust*. Danh sách `deny` thì luôn có hiệu lực.
+- `pwiki upgrade` gộp các quy tắc pwiki cần vào `.claude/settings.json` đã có: thêm quy tắc còn thiếu, bỏ các dòng `Write(...)` mà bản cũ sinh ra (Claude Code chỉ áp `Edit(...)` cho việc ghi file), và giữ nguyên quy tắc bạn tự thêm.
 
 ---
 

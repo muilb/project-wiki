@@ -124,11 +124,14 @@ Giới hạn trường dữ liệu **bắt chước `api/src/schemas.ts`** của
   - tin đã cache không đi qua mạng → gọi API trực tiếp;
   - Edge tự đăng nhập bằng tài khoản công ty gắn với Windows → dùng `chromium` với `profileDir` riêng.
   
-  Chưa thử: kênh (`thread.tacv2`), Teams cá nhân (`teams.live.com`), chat có trên 200 tin (phân trang `backwardLink`).
+  Ngày 2026-11-25, vault thứ hai, `lookbackDays: 200`: đọc được 2982 tin từ 3 chat, kể cả chat cuộc họp (`19:meeting_…`), nên phân trang `backwardLink` chạy đúng. Kênh (`thread.tacv2`, link có `tenantId`) cũng đọc được, nhưng với kênh pwiki không đọc ra tài khoản đang đăng nhập ("định dạng có thể đã đổi") nên bỏ qua kiểm tra `account`. Phần này cần xem lại.
+
+  Chưa thử: Teams cá nhân (`teams.live.com`).
 - [ ] **Teams, nhiều tài khoản:** kiểm tra với tenant thật rằng tài khoản đọc từ cache MSAL (`accountsFromStorage()`) đúng với người đang đăng nhập, và tài khoản khách ở tenant khác hiện ra thế nào (cảnh báo `tenantId`).
 - [ ] Jira thật, cả Cloud và Server. Hiện mới test với API giả lập.
 - [ ] Mở `03_Dashboard.base`, `graph.json`, `app.json` trong **Obsidian thật**.
 - [ ] Chạy `/ingest`, `/sync-tracker`, `/lint`, `/weekly` trong Claude Code với dữ liệu thật, rồi chỉnh SCHEMA theo kết quả.
+  - 2026-11-25, `claude -p "/ingest"` trên Windows: lần đầu bị chặn ngay ở `pwiki ingest-plan`. Lý do: Claude Code chạy lệnh qua công cụ PowerShell, không khớp quy tắc `Bash(...)`, và danh sách `allow` bị bỏ qua khi vault chưa được *trust*. Đã sửa: `.claude/settings.json` có cả `PowerShell(...)`, bỏ các dòng `Write(...)` vô tác dụng, và `upgrade` gộp vào file đã có. Xem README, phần chạy tự động.
 - [ ] Chạy trên **Windows**: ổ mạng UNC, Task Scheduler, `browser: msedge`.
 - [x] **Push lên GitHub** (`main`) và thêm GitHub Actions (`.github/workflows/ci.yml`): typecheck, test, build trên ubuntu và windows.
 

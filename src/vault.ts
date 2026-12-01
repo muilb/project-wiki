@@ -249,49 +249,74 @@ ${sectionRows.join('\n')}
 `;
 }
 
-function claudeSettings(layout: Layout): string {
+type Permissions = { allow: string[]; ask: string[]; deny: string[] };
+
+const SHELL_ALLOW = [
+  'pwiki collect:*',
+  'pwiki status:*',
+  'pwiki ingest-plan:*',
+  'pwiki ingest-done:*',
+  'pwiki snapshot:*',
+  'pwiki lint:*',
+  'pwiki tracker pull:*',
+  'pwiki tracker outbox:*',
+  'pwiki tracker push --dry-run:*',
+  'git status:*',
+  'git diff:*',
+  'git log:*',
+  'git show:*',
+  'git ls-files:*',
+  'git add:*',
+  'git commit:*',
+];
+const SHELL_ASK = ['pwiki tracker push', 'pwiki tracker push:*'];
+// Claude Code on Windows runs commands through its PowerShell tool, which Bash(...) rules don't match.
+const SHELLS = ['Bash', 'PowerShell'];
+const shellRules = (cmds: string[]) => SHELLS.flatMap((s) => cmds.map((c) => `${s}(${c})`));
+
+function claudePermissions(layout: Layout): Permissions {
   const snap = layout.path('snapshots');
-  return `${JSON.stringify(
-    {
-      permissions: {
-        allow: [
-          'Bash(pwiki collect:*)',
-          'Bash(pwiki status:*)',
-          'Bash(pwiki ingest-plan:*)',
-          'Bash(pwiki ingest-done:*)',
-          'Bash(pwiki snapshot:*)',
-          'Bash(pwiki lint:*)',
-          'Bash(pwiki tracker pull:*)',
-          'Bash(pwiki tracker outbox:*)',
-          'Bash(pwiki tracker push --dry-run:*)',
-          'Bash(git status:*)',
-          'Bash(git diff:*)',
-          'Bash(git log:*)',
-          'Bash(git show:*)',
-          'Bash(git ls-files:*)',
-          'Bash(git add:*)',
-          'Bash(git commit:*)',
-        ],
-        ask: ['Bash(pwiki tracker push)', 'Bash(pwiki tracker push:*)'],
-        deny: [
-          'Edit(/raw/**)',
-          'Write(/raw/**)',
-          `Edit(/${snap}/**)`,
-          `Write(/${snap}/**)`,
-          'Edit(/.pwiki/state.json)',
-          'Edit(/tracker/state.json)',
-          'Edit(/tracker/map.json)',
-          'Edit(/tracker/sent/**)',
-          'Read(/.env)',
-          'Read(/.pwiki/tracker-session.json)',
-          'Read(/.pwiki/teams-profile/**)',
-          'Read(/.pwiki/teams-profile-*/**)',
-        ],
-      },
-    },
-    null,
-    2,
-  )}\n`;
+  return {
+    allow: shellRules(SHELL_ALLOW),
+    ask: shellRules(SHELL_ASK),
+    // Edit(...) rules cover every file-writing tool; Write(...) rules are not matched by Claude Code.
+    deny: [
+      'Edit(/raw/**)',
+      `Edit(/${snap}/**)`,
+      'Edit(/.pwiki/state.json)',
+      'Edit(/tracker/state.json)',
+      'Edit(/tracker/map.json)',
+      'Edit(/tracker/sent/**)',
+      'Read(/.env)',
+      'Read(/.pwiki/tracker-session.json)',
+      'Read(/.pwiki/teams-profile/**)',
+      'Read(/.pwiki/teams-profile-*/**)',
+    ],
+  };
+}
+
+/**
+ * .claude/settings.json: adds the permission rules pwiki needs and is missing, and drops the rules older
+ * pwiki versions wrote that never had an effect. Rules the user added are kept.
+ */
+export function claudeSettings(root: string, layout: Layout): boolean {
+  const p = join(root, '.claude', 'settings.json');
+  const exists = existsSync(p);
+  const settings = exists ? readJson(p) : {};
+  if (exists && !Object.keys(settings).length) return false; // unreadable: leave the user's file alone
+  const before = JSON.stringify(settings);
+  const want = claudePermissions(layout);
+  const obsolete = new Set(['Write(/raw/**)', `Write(/${layout.path('snapshots')}/**)`]);
+  const perms = (settings.permissions ??= {});
+  for (const k of ['allow', 'ask', 'deny'] as const) {
+    const cur: string[] = Array.isArray(perms[k]) ? perms[k].filter((r: unknown) => !obsolete.has(r as string)) : [];
+    for (const r of want[k]) if (!cur.includes(r)) cur.push(r);
+    perms[k] = cur;
+  }
+  if (JSON.stringify(settings) === before) return false;
+  mkdirSync(dirname(p), { recursive: true });
+  writeFileSync(p, `${JSON.stringify(settings, null, 2)}\n`, 'utf8');
+  return true;
 }
 
 function readJson(p: string): Record<string, any> {
@@ -370,7 +395,7 @@ export function ensureStructure(root: string, config: Config, pkgRoot: string, o
     const text = readFileSync(join(pages, f), 'utf8').replace(/^type: (\S+)$/m, (_m, t: string) => `type: ${overrides.get(t) ?? t}`);
     put(`${layout.path('templates')}/${f}`, text);
   }
-  put('.claude/settings.json', claudeSettings(layout));
+  if (claudeSettings(root, layout)) written.push('.claude/settings.json');
   if (opts.obsidian !== false) written.push(...obsidianSettings(root, layout));
   // Always regenerated: it describes the current layout.
   const doc = join(root, PWIKI_DIR, 'LAYOUT.md');
