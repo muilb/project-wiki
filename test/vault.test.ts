@@ -120,6 +120,61 @@ describe('init', () => {
   });
 });
 
+describe('.claude/settings.json', () => {
+  it('allows pwiki / git through both Bash and PowerShell, and only Edit rules guard files', () => {
+    const root = tmp('vault-');
+    init(root, 'S', quiet);
+    const { allow, ask, deny } = JSON.parse(read(root, '.claude/settings.json')).permissions;
+    expect(allow).toContain('Bash(pwiki ingest-plan:*)');
+    expect(allow).toContain('PowerShell(pwiki ingest-plan:*)');
+    expect(allow).toContain('PowerShell(git commit:*)');
+    expect(ask).toEqual(['Bash(pwiki tracker push)', 'Bash(pwiki tracker push:*)', 'PowerShell(pwiki tracker push)', 'PowerShell(pwiki tracker push:*)']);
+    expect(allow.some((r: string) => r.includes('tracker push') && !r.includes('--dry-run'))).toBe(false);
+    expect(deny).toContain('Edit(/raw/**)');
+    expect(deny).toContain('Edit(/_snapshots/**)');
+    expect(deny.some((r: string) => r.startsWith('Write('))).toBe(false);
+  });
+
+  it('upgrade merges into an older file: adds missing rules, drops dead Write rules, keeps user rules', () => {
+    const root = tmp('vault-');
+    init(root, 'S', quiet);
+    write(
+      root,
+      '.claude/settings.json',
+      `${JSON.stringify({
+        model: 'opus',
+        permissions: {
+          allow: ['Bash(pwiki collect:*)', 'Bash(npm test:*)'],
+          deny: ['Edit(/raw/**)', 'Write(/raw/**)', 'Write(/_snapshots/**)', 'Read(/secret.txt)'],
+        },
+      })}\n`,
+    );
+    upgrade(root, quiet);
+    const s = JSON.parse(read(root, '.claude/settings.json'));
+    expect(s.model).toBe('opus');
+    expect(s.permissions.allow).toContain('Bash(npm test:*)');
+    expect(s.permissions.allow).toContain('PowerShell(pwiki collect:*)');
+    expect(s.permissions.allow.filter((r: string) => r === 'Bash(pwiki collect:*)')).toHaveLength(1);
+    expect(s.permissions.ask).toContain('PowerShell(pwiki tracker push:*)');
+    expect(s.permissions.deny).toContain('Read(/secret.txt)');
+    expect(s.permissions.deny).toContain('Edit(/_snapshots/**)');
+    expect(s.permissions.deny.some((r: string) => r.startsWith('Write('))).toBe(false);
+
+    // Already up to date: not rewritten.
+    const text = read(root, '.claude/settings.json');
+    upgrade(root, quiet);
+    expect(read(root, '.claude/settings.json')).toBe(text);
+  });
+
+  it('leaves a settings file it cannot parse untouched', () => {
+    const root = tmp('vault-');
+    init(root, 'S', quiet);
+    write(root, '.claude/settings.json', '{ broken');
+    upgrade(root, quiet);
+    expect(read(root, '.claude/settings.json')).toBe('{ broken');
+  });
+});
+
 describe('adopt', () => {
   it('adds pwiki to an existing vault without touching its notes, then upgrade fills the gaps', () => {
     const root = tmp('brain-');
